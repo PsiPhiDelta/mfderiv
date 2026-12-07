@@ -73,6 +73,12 @@ int main() {
         check::close(c(0, 0), 4 - 1 * 1 / 3.0, 1e-15, "constrain 00");
         check::close(c(0, 1), 0.5 - 1 * 0.2 / 3.0, 1e-15, "constrain 02");
         check::close(c(1, 1), 2 - 0.2 * 0.2 / 3.0, 1e-15, "constrain 22");
+        // a flat direction with rounding noise, n_1 = 0 along mu_1, is left out
+        susc(1, 1) = 1e-17, susc(0, 1) = susc(1, 0) = 2e-17, susc(1, 2) = susc(2, 1) = -1e-17;
+        const mfd::MatrixXd f = mfd::constrain(susc, {1}, 1e-12);
+        check::close(f(0, 0), 4, 1e-15, "flat 00");
+        check::close(f(0, 1), 0.5, 1e-15, "flat 02");
+        check::close(f(1, 1), 2, 1e-15, "flat 22");
     }
     return check::report("response");
 }

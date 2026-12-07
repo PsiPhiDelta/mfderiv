@@ -22,7 +22,7 @@ namespace mfd {
 struct NewtonOptions {
     double tol = 1e-12;   // relative step size at convergence
     int max_iter = 100;
-    int max_halvings = 30;  // backtracking on the norm of the gap equations
+    int max_halvings = 30;  // backtracking on the natural monotonicity test
 };
 
 struct NewtonResult {
@@ -48,32 +48,38 @@ NewtonResult newton(const Model& phi, const VectorXd& x, const VectorXd& chi0, c
         double v;
         detail::hessian(f, detail::concat<double>(x, c), d, v, g, H);
     };
+    // the line search needs only the gap equations, the Hessian is computed at the accepted point
+    auto gap_equations = [&](const VectorXd& c) { return detail::gradient(f, detail::concat<double>(x, c), d); };
     VectorXd g;
     MatrixXd H;
     equations(chi, g, H);
     for (res.iterations = 0; res.iterations < opt.max_iter; ++res.iterations) {
-        const VectorXd step = H.partialPivLu().solve(g);
+        const Eigen::PartialPivLU<MatrixXd> lu = H.partialPivLu();
+        const VectorXd step = lu.solve(g);
         if (!step.allFinite()) break;
+        // Deuflhard's restricted monotonicity test: the next step, estimated with the present Hessian, has to shrink
+        auto accepted = [&](const VectorXd& gt, double t) {
+            return gt.allFinite() && lu.solve(gt).norm() <= (1.0 - t / 4.0) * step.norm();
+        };
         double t = 1.0;
-        VectorXd trial = chi - step, gt;
-        MatrixXd Ht;
-        equations(trial, gt, Ht);
+        VectorXd trial = chi - step;
+        VectorXd gt = gap_equations(trial);
         // At a solution, for instance when derivatives restart from a converged chi, rounding noise can let the
-        // norm grow. A step below the tolerance is taken in full.
+        // next step grow. A step below the tolerance is taken in full.
         const bool converging = step.norm() <= opt.tol * (1.0 + chi.norm());
-        for (int k = 0; !converging && k < opt.max_halvings && !(gt.allFinite() && gt.norm() <= g.norm()); ++k) {
+        for (int k = 0; !converging && k < opt.max_halvings && !accepted(gt, t); ++k) {
             t *= 0.5;
             trial = chi - t * step;
-            equations(trial, gt, Ht);
+            gt = gap_equations(trial);
         }
         chi = trial;
         g = gt;
-        H = Ht;
         if (t * step.norm() <= opt.tol * (1.0 + chi.norm())) {
             res.converged = true;
             ++res.iterations;
             break;
         }
+        equations(chi, g, H);
     }
     res.chi = chi;
     res.residual = g.size() ? g.cwiseAbs().maxCoeff() : 0.0;

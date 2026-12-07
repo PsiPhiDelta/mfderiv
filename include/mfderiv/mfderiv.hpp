@@ -8,3 +8,6 @@
 #include "derivatives.hpp"
 #include "closed.hpp"
 #include "response.hpp"
+#include "spectral.hpp"
+#include "quadrature.hpp"
+#include "spectral_integral.hpp"

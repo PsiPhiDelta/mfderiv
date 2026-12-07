@@ -75,15 +75,26 @@ At `T = 0` use `x = (mu)` (or the `mu` block of the results), where `c_s^2 = n /
 
 | function | content |
 |---|---|
-| `newton(phi, x, chi0)` | Newton iteration for the gap equations at fixed `x` (double) |
+| `newton(phi, x, chi0)` | Newton iteration for the gap equations at fixed `x` (double), damped by the natural monotonicity test, which unlike the norm of the gap equations does not stall along soft directions near a second-order transition |
 | `gap(phi, x, chi0)` | `chibar(x)` for `x` of type double or any nested `autodiff` dual type |
 | `pressure(phi, x, chi0)` | `P(x) = -Phi(x, chibar(x))`, differentiable in `x` |
 | `derivatives(phi, x, chi0, order)` | `P`, `dP`, `d2P`, `d3P` through the gap solver |
 | `derivative<K>(phi, x, chi0, idx)` | a single mixed derivative of order `K` |
 | `closed_form_derivatives(phi, x, chibar, order, tol)` | the same up to third order from closed formulas, with `S = dchibar/dx` and the naive `-Phi_xx`. Throws if `chibar` does not solve the gap equations (Newton step above `tol`) |
 | `sound_speed2`, `adiabatic_index`, `heat_capacity_V`, `hydro_derivatives` | response functions from `dP` and `d2P` |
-| `constrain(susc, fixed)` | susceptibilities after fixing densities to zero (neutrality) |
+| `constrain(susc, fixed, rtol)` | susceptibilities after fixing densities to zero (neutrality), leaving out flat directions below `rtol` |
 | `process_derivative(gradA, gradB, gradC)` | `dA/dB` along any process that keeps `C_1, ..., C_{d-1}` fixed |
+
+For fermions with a quasiparticle Hamiltonian `H` (Dirac, Nambu-Gorkov), `Phi` contains `Tr g(H)` with `g = |.|` at
+T = 0 and `g = 2 T ln(2 cosh(./2T))` at T > 0. Derivatives of single eigenvalues fail where symmetries make them
+degenerate, so these traces are expanded in the dual parts of `H` in the eigenbasis of its primal part.
+
+| function | content |
+|---|---|
+| `trace_abs(M)`, `trace_thermal(M, T)` | `Tr g(M)` for a symmetric matrix of dual numbers, any order for `trace_abs`, up to second for `trace_thermal` |
+| `eigenvalue(M, e, a)` | the continuation of the simple eigenvalue `a` of the primal matrix |
+| `integrate(f, points, rule)` | Gauss-Legendre quadrature on pieces whose ends can be dual numbers |
+| `SpectralIntegral(ham, bounds, T, opt[, ref])` | plan of `sum_k int dp w(p) Tr g(H_k(p))` for blocks `H_k`, with the zero crossings (Fermi surfaces) and small gaps found at the primal point, pieces graded on `T` and the gap, and the zero crossings lifted to dual breakpoints at T = 0. A reference such as the vacuum is subtracted at the same nodes. The `ham` of the plan has to use the primal parts of `x` and `chi` |
 
 ## Notes
 
@@ -93,7 +104,9 @@ At `T = 0` use `x = (mu)` (or the `mu` block of the results), where `c_s^2 = n /
 - Branches inside `Phi` must compare primal values. The comparison operators of `autodiff` do this.
 - Momentum integrals with Fermi surfaces should be split at the Fermi momenta, which move with `x` and
   `chi`. The quadrature is then smooth in these variables, and the derivatives of the discretized
-  integral include the boundary terms.
+  integral include the boundary terms. `SpectralIntegral` does this for quasiparticle spectra. Its plan
+  depends on the primal point, so a model keeps it while the primal point is unchanged, as in the
+  evaluations of one Hessian, and makes a new one when it changes.
 - Cost. Each derivative needs the Hessian of `Phi` in all `d + N` control and internal variables, which forward
   mode builds from about `(d + N)(d + N + 1)/2` evaluations of `Phi` with nested dual numbers. This is cheap for a
   few to a few tens of internal variables. With hundreds, as in a Hartree-Fock functional, expect the run time to
@@ -119,7 +132,9 @@ ctest --test-dir build
 ```
 
 The tests compare with a model whose derivatives are known in closed form (up to fourth order),
-with finite differences, and the two routes with each other.
+with finite differences, and the two routes with each other. The traces and spectral integrals are
+compared with closed forms at degenerate eigenvalues, with moving Fermi surfaces and gaps, and in a
+pairing model with finite differences of its pressure.
 
 ## License
 

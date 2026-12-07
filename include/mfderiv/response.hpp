@@ -5,8 +5,11 @@
 // derivative along a thermodynamic process, d A/d B at fixed C_1, ..., C_{d-1}, which is a ratio of
 // Jacobian determinants in the space of control variables.
 
+#include <cmath>
 #include <stdexcept>
 #include <vector>
+
+#include <Eigen/Eigenvalues>
 
 #include "core.hpp"
 
@@ -45,8 +48,10 @@ inline VectorXd hydro_derivatives(const VectorXd& x, const VectorXd& sigma, cons
 }
 
 // Susceptibilities after eliminating the control variables in `fixed`, whose densities are held at
-// zero (for example strangeness or charge neutrality), as the Schur complement of their block.
-inline MatrixXd constrain(const MatrixXd& susc, const std::vector<Index>& fixed) {
+// zero (for example strangeness or charge neutrality), as the Schur complement of their block. With
+// rtol > 0, directions of that block with eigenvalues below rtol times the largest susceptibility are
+// flat, the densities stay zero along them (as in an insulator), and they are left out.
+inline MatrixXd constrain(const MatrixXd& susc, const std::vector<Index>& fixed, double rtol = 0.0) {
     std::vector<Index> keep;
     for (Index i = 0; i < susc.rows(); ++i) {
         bool f = false;
@@ -62,7 +67,13 @@ inline MatrixXd constrain(const MatrixXd& susc, const std::vector<Index>& fixed)
     for (Index i = 0; i < m; ++i)
         for (Index j = 0; j < m; ++j) C(i, j) = susc(fixed[i], fixed[j]);
     if (m == 0) return A;
-    return A - B * C.fullPivLu().solve(B.transpose());
+    if (rtol <= 0.0) return A - B * C.fullPivLu().solve(B.transpose());
+    const Eigen::SelfAdjointEigenSolver<MatrixXd> es(C);
+    const double cut = rtol * susc.cwiseAbs().maxCoeff();
+    VectorXd inv(m);
+    for (Index i = 0; i < m; ++i) inv(i) = std::abs(es.eigenvalues()(i)) > cut ? 1.0 / es.eigenvalues()(i) : 0.0;
+    const MatrixXd BV = B * es.eigenvectors();
+    return A - BV * inv.asDiagonal() * BV.transpose();
 }
 
 // dA/dB along the process that keeps C_1, ..., C_{d-1} fixed, from the gradients of A, B and the
